@@ -9,8 +9,8 @@ use gpui::{
 };
 
 use super::RootView;
+use super::art;
 use super::foundry::{self, ICON_FONT, glyph};
-use super::track_list::cover;
 use crate::theme::Theme;
 
 /// Window size.
@@ -139,11 +139,7 @@ impl Render for MiniPlayer {
             .as_ref()
             .is_some_and(|t| view.liked.contains(&t.id));
         let (title, artists, art) = match &state.current {
-            Some(track) => (
-                track.name.clone(),
-                track.artist_line(),
-                track.album.cover.clone(),
-            ),
+            Some(track) => (track.name.clone(), track.artist_line(), Some(&track.album)),
             None => ("Nothing playing".to_owned(), String::new(), None),
         };
 
@@ -233,13 +229,15 @@ impl Render for MiniPlayer {
                 this.on_key(event, window, cx);
             }))
             .size_full()
+            .relative()
             .flex()
             .flex_col()
             .bg(theme.surface)
             .border_1()
-            .border_color(theme.border)
+            .border_color(theme.brass_dark)
             .text_color(theme.text)
             .text_sm()
+            .child(art::layer(&art::IRON).opacity(0.3))
             .child(
                 div()
                     .flex_1()
@@ -247,7 +245,7 @@ impl Render for MiniPlayer {
                     .items_center()
                     .gap_3()
                     .p_2()
-                    .child(drag(cover(art, px(84.), &theme)))
+                    .child(drag(art::cover(art, px(84.), &theme)))
                     .child(
                         div()
                             .flex_1()

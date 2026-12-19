@@ -44,7 +44,7 @@ pub(super) fn render(
             .pt_2()
             .text_xs()
             .font_weight(FontWeight::BOLD)
-            .text_color(theme.text_muted)
+            .text_color(theme.brass)
             .child(text)
     };
     let context_name = match &queue.context {
@@ -214,13 +214,13 @@ pub(super) fn render(
                 .flex()
                 .flex_col()
                 .gap_1()
-                .child(div().text_xs().text_color(theme.text_muted).child("PLAYBACK"))
-                .child(div().text_3xl().font_weight(FontWeight::BOLD).child("Queue"))
+                .child(div().text_xs().text_color(theme.brass).child("PLAYBACK"))
+                .child(div().font_family(crate::theme::SERIF).text_3xl().font_weight(FontWeight::BOLD).child("Queue"))
                 .child(
                     div()
                         .text_color(theme.text_muted)
                         .child("Click a song to jump to it. Add songs with right-click → Play next / Add to queue."),
                 ),
         )
-        .child(track_table(theme, rows))
+        .child(track_table(view.compact, theme, rows))
 }

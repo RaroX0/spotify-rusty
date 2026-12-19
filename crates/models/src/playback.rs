@@ -49,6 +49,10 @@ pub struct PlaybackState {
     pub is_playing: bool,
     /// Position within the current track.
     pub position: Duration,
+    /// Songs after the current one in this pass, excluding Spotify autoplay.
+    pub tracks_ahead: usize,
+    /// Time left in this pass, including the unplayed part of the current song.
+    pub queue_remaining: Duration,
     /// Volume from 0.0 to 1.0.
     pub volume: f32,
     /// Whether the queue is shuffled.

@@ -17,6 +17,8 @@ Not affiliated with or endorsed by Spotify. Needs Spotify Premium: Spotify only 
 Premium accounts play through apps like this one. A free account gets a screen saying so,
 with a link to upgrade, a way to switch accounts, and the demo.
 
+![Home with search and quick access to playlists](docs/welcome.png)
+
 ![Home, with a song playing: cover, controls and the queue](docs/home.png)
 
 ![A playlist](docs/playlist.png)
@@ -25,6 +27,9 @@ with a link to upgrade, a way to switch accounts, and the demo.
 
 ## Features
 
+- **Home at rest:** search the catalog or open a playlist from Quick access.
+  Pinned playlists move up the list. The Foundry illustrations, sample covers
+  and instrument faces are embedded in the executable.
 - **Home while playing:** the cover in a brass frame, the song's details,
   the controls (valve wheel and volume dial), more by the artist, and the
   queue in sections (your queue, the rest of the playlist, autoplay picks).
@@ -32,7 +37,9 @@ with a link to upgrade, a way to switch accounts, and the demo.
   delete and pin playlists; like and unlike songs.
 - **Search** for songs, then open their album or artist. On Home, just start typing.
 - **Queue:** see what's next, jump to any song, remove or clear songs, and
-  turn Spotify's autoplay on or off.
+  turn Spotify's autoplay on or off. Click the sidebar gauge to open the queue
+  or return to the previous page. The countdown includes the rest of the
+  current track and the full queue up to the next repeat or autoplay handoff.
 - **Playback:** scrub the progress bar; shuffle; repeat (off, all, one); a volume
   dial (drag or scroll); a mini player.
 - **Keyboard shortcuts** for nearly everything (F1 lists them).
@@ -43,7 +50,9 @@ with a link to upgrade, a way to switch accounts, and the demo.
     each piston stroke. A playlist's old page rides off at once and the belt
     runs empty while the songs load.
   - The machine trembles while music plays.
-  - A pressure gauge shows what's happening.
+  - The pressure gauge drains as the queue plays down. Half pressure means
+    30 minutes of music left.
+  - Rusted gears turn under fixed lighting, with beveled teeth and recessed hubs.
   - It resizes cleanly down to 720 × 500.
 - **Playback engine:** library data comes from
   [librespot](https://github.com/librespot-org/librespot), and audio is played by

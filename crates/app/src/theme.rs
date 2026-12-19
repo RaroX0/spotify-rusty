@@ -3,6 +3,11 @@
 
 use gpui::{Global, Hsla, Pixels, px, rgb};
 
+/// Display lettering for the engraved headings.
+pub const SERIF: &str = "Georgia";
+/// Fixed-width figures for counters and clocks.
+pub const MONO: &str = "Consolas";
+
 /// The active theme, stored as a GPUI global.
 #[derive(Debug, Clone)]
 pub struct Theme {
@@ -44,19 +49,19 @@ impl Theme {
     /// "Foundry": warm iron browns, rust and brass (the steampunk design).
     pub fn dark() -> Self {
         Self {
-            background: rgb(0x17120e).into(),
-            surface: rgb(0x211913).into(),
-            hover: rgb(0x2e241b).into(),
-            selected: rgb(0x3a2c20).into(),
-            text: rgb(0xede3d1).into(),
-            text_muted: rgb(0xa8987f).into(),
-            accent: rgb(0xc8552b).into(),
-            border: rgb(0x3b2e22).into(),
-            brass: rgb(0xb8924a).into(),
-            brass_light: rgb(0xecd398).into(),
-            brass_dark: rgb(0x6b4f22).into(),
-            iron: rgb(0x120e0b).into(),
-            iron_light: rgb(0x4a3d31).into(),
+            background: rgb(0x0f0c0b).into(),
+            surface: rgb(0x191613).into(),
+            hover: rgb(0x36291f).into(),
+            selected: rgb(0x493220).into(),
+            text: rgb(0xfff0d9).into(),
+            text_muted: rgb(0xc2ac91).into(),
+            accent: rgb(0xff874b).into(),
+            border: rgb(0x503c28).into(),
+            brass: rgb(0xe3ad61).into(),
+            brass_light: rgb(0xffdda0).into(),
+            brass_dark: rgb(0x896032).into(),
+            iron: rgb(0x120f0d).into(),
+            iron_light: rgb(0x635140).into(),
             sidebar_width: px(240.),
             player_height: px(92.),
         }

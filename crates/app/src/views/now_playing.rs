@@ -10,8 +10,9 @@ use gpui::{
 use rusty_api::{Api, ApiResult};
 use rusty_models::RepeatMode;
 
+use super::art::cover;
 use super::foundry::{ICON_FONT, glyph};
-use super::track_list::{artist_links, cover};
+use super::track_list::artist_links;
 use super::{MainPanel, RootView, Slider, foundry};
 use crate::theme::Theme;
 
@@ -68,7 +69,7 @@ fn now_playing(view: &RootView, theme: &Theme, cx: &mut Context<RootView>) -> gp
     let album_id = track.album.id.clone();
     let like_id = track.id.clone();
     row.child(bezel(
-        cover(track.album.cover.clone(), px(56.), theme),
+        cover(Some(&track.album), px(56.), theme),
         view.motion.parts[foundry::part::BEZEL],
         theme,
     ))
@@ -154,7 +155,7 @@ pub(super) fn render(
             cx,
             |api| api.previous(),
         ))
-        .child(valve_button("play", 44., view, theme, cx))
+        .child(valve_button("play", 48., view, theme, cx))
         .child(control(
             "next",
             glyph::NEXT,
@@ -184,6 +185,7 @@ pub(super) fn render(
         .flex()
         .items_center()
         .gap_2()
+        .font_family(crate::theme::MONO)
         .text_xs()
         .text_color(theme.text_muted)
         .child(position_label)
@@ -259,7 +261,7 @@ pub(super) fn render(
                 .child("Queue")
                 .on_click(cx.listener(|view, _, _, cx| view.toggle_queue(cx))),
         )
-        .child(volume_dial("volume-dial", 40., volume, view, theme, cx))
+        .child(volume_dial("volume-dial", 46., volume, view, theme, cx))
         .child(
             div()
                 .w(px(36.))
@@ -350,8 +352,9 @@ pub(super) fn valve_button(
         .items_center()
         .justify_center()
         .cursor_pointer()
-        .text_color(theme.text)
-        .hover(|d| d.text_color(theme.brass))
+        .rounded_full()
+        .shadow_md()
+        .hover(|d| d.opacity(0.85))
         .child(foundry::valve(view.motion.valve, playing, theme))
         .on_click(cx.listener(|view, _, _, cx| {
             view.motion.kick_valve();

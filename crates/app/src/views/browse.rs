@@ -8,11 +8,12 @@ use rusty_models::{
     Album, AlbumDetails, AlbumId, ArtistDetails, ArtistId, PlaybackContext, TrackId,
 };
 
+use super::art::{self, cover};
 use super::foundry::{self, glyph};
 use super::library::{song_menu_button, song_menu_handlers};
-use super::track_list::{artist_links, cover, track_row, track_table};
+use super::track_list::{artist_links, track_row, track_table};
 use super::{MainPanel, Page, RootView};
-use crate::theme::Theme;
+use crate::theme::{SERIF, Theme};
 
 /// Most "Back" steps remembered.
 const HISTORY: usize = 30;
@@ -223,7 +224,7 @@ fn play_button(id: &'static str, theme: &Theme) -> gpui::Stateful<gpui::Div> {
         .id(id)
         .px_4()
         .py_1()
-        .rounded_full()
+        .rounded_md()
         .bg(theme.accent)
         .text_color(theme.background)
         .font_weight(FontWeight::BOLD)
@@ -267,7 +268,14 @@ pub(super) fn album(
         .flex()
         .items_end()
         .gap_6()
-        .child(cover(album.cover.clone(), px(180.), theme))
+        .child(
+            cover(
+                Some(album),
+                px(if view.compact { 112. } else { 160. }),
+                theme,
+            )
+            .shadow_lg(),
+        )
         .child(
             div()
                 .min_w_0()
@@ -283,6 +291,7 @@ pub(super) fn album(
                 .child(
                     div()
                         .text_3xl()
+                        .font_family(SERIF)
                         .font_weight(FontWeight::BOLD)
                         .truncate()
                         .child(album.name.clone()),
@@ -339,7 +348,9 @@ pub(super) fn album(
         })
         .collect();
 
-    frame.child(header).child(track_table(theme, rows))
+    frame
+        .child(header)
+        .child(track_table(view.compact, theme, rows))
 }
 
 /// An artist page: picture, popular songs, albums, singles and EPs.
@@ -373,7 +384,10 @@ pub(super) fn artist(
         .flex_shrink_0()
         .rounded_full()
         .overflow_hidden()
-        .bg(theme.selected)
+        .bg(theme.iron)
+        .when(details.portrait.is_none(), |d| {
+            d.child(art::layer(&art::RECORD))
+        })
         .when_some(details.portrait.clone(), |d, url| {
             d.child(
                 img(SharedUri::from(url))
@@ -391,6 +405,7 @@ pub(super) fn artist(
             .child(
                 div()
                     .text_3xl()
+                    .font_family(SERIF)
                     .font_weight(FontWeight::BOLD)
                     .truncate()
                     .child(details.artist.name.clone()),
@@ -418,6 +433,7 @@ pub(super) fn artist(
             .pt_4()
             .pb_2()
             .text_lg()
+            .font_family(SERIF)
             .font_weight(FontWeight::BOLD)
             .child(text.to_owned())
     };
@@ -490,7 +506,7 @@ fn album_grid(
                 .flex()
                 .flex_col()
                 .gap_1()
-                .child(cover(album.cover.clone(), px(140.), theme))
+                .child(cover(Some(album), px(140.), theme))
                 .child(div().pt_1().truncate().child(label))
                 .child(
                     div()

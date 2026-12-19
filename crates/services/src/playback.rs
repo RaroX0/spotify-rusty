@@ -25,6 +25,8 @@ const RESTART_THRESHOLD: Duration = Duration::from_secs(3);
 struct Inner {
     /// The context in play order (shuffled when shuffle is on).
     queue: Vec<Track>,
+    /// Cumulative end times in play order, so polling never scans a long playlist.
+    ends: Vec<Duration>,
     /// The context in its original order, to restore when unshuffling.
     original: Vec<Track>,
     /// Position of the current context track in `queue`.
@@ -42,6 +44,33 @@ struct Inner {
 }
 
 impl Inner {
+    fn set_order(&mut self, tracks: Vec<Track>) {
+        let mut end = Duration::ZERO;
+        self.ends.clear();
+        self.ends.extend(tracks.iter().map(|track| {
+            end += track.duration;
+            end
+        }));
+        self.queue = tracks;
+    }
+
+    /// Count one pass, not future loops or speculative autoplay picks.
+    /// A manually queued track resumes the context after `index` too.
+    fn queue_ahead(&self) -> (usize, Duration) {
+        if self.state.repeat == RepeatMode::One && self.state.current.is_some() {
+            return (0, Duration::ZERO);
+        }
+        let mut count = self.up_next.len();
+        let mut duration: Duration = self.up_next.iter().map(|track| track.duration).sum();
+        if !self.state.autoplaying
+            && let (Some(end), Some(last)) = (self.ends.get(self.index), self.ends.last())
+        {
+            count += self.ends.len() - self.index - 1;
+            duration += *last - *end;
+        }
+        (count, duration)
+    }
+
     fn live_position(&self) -> Duration {
         let mut position = self.state.position;
         if self.state.is_playing
@@ -174,6 +203,10 @@ impl PlaybackService {
         let inner = self.lock()?;
         let mut state = inner.state.clone();
         state.position = inner.live_position();
+        (state.tracks_ahead, state.queue_remaining) = inner.queue_ahead();
+        if let Some(track) = &state.current {
+            state.queue_remaining += track.duration.saturating_sub(state.position);
+        }
         Ok(state)
     }
 
@@ -294,10 +327,10 @@ impl PlaybackService {
         inner.original = tracks.clone();
         inner.state.context = Some(context);
         if inner.state.shuffle {
-            inner.queue = shuffled_from(tracks, start);
+            inner.set_order(shuffled_from(tracks, start));
             self.start_at(&mut inner, 0)
         } else {
-            inner.queue = tracks;
+            inner.set_order(tracks);
             self.start_at(&mut inner, start)
         }
     }
@@ -427,16 +460,16 @@ impl PlaybackService {
             return Ok(());
         }
         let current = inner.queue.get(inner.index).cloned();
+        let original = inner.original.clone();
         if inner.state.shuffle {
-            let original = inner.original.clone();
             let start = current
                 .as_ref()
                 .and_then(|c| original.iter().position(|t| t.id == c.id))
                 .unwrap_or(0);
-            inner.queue = shuffled_from(original, start);
+            inner.set_order(shuffled_from(original, start));
             inner.index = 0;
         } else {
-            inner.queue = inner.original.clone();
+            inner.set_order(original);
             inner.index = current
                 .and_then(|c| inner.queue.iter().position(|t| t.id == c.id))
                 .unwrap_or(0);
@@ -525,6 +558,60 @@ mod tests {
         let svc = PlaybackService::new(Arc::new(SilentPlayer));
         svc.play_queue((0..n).map(track).collect(), start, PlaybackContext::Adhoc)?;
         Ok(svc)
+    }
+
+    #[test]
+    fn time_left_includes_the_whole_list_beyond_the_preview() -> ServiceResult<()> {
+        let svc = service_with(80, 3)?;
+        svc.toggle_play()?;
+        svc.seek_fraction(0.25)?;
+        assert_eq!(svc.queue()?.upcoming.len(), UPCOMING_SHOWN);
+        let state = svc.state()?;
+        assert_eq!(state.tracks_ahead, 76);
+        assert_eq!(state.queue_remaining, Duration::from_secs(7675));
+        Ok(())
+    }
+
+    #[test]
+    fn time_left_follows_hand_queued_tracks_and_ignores_autoplay() -> ServiceResult<()> {
+        let svc = service_with(3, 1)?;
+        svc.handle_event(PlayerEvent::Autoplay(vec![track(9)]))?;
+        svc.play_next(vec![track(4), track(5)])?;
+        svc.skip_to_queued(0)?;
+        svc.handle_event(PlayerEvent::Paused {
+            position: Duration::from_secs(35),
+        })?;
+        let state = svc.state()?;
+        assert_eq!(state.tracks_ahead, 2);
+        assert_eq!(state.queue_remaining, Duration::from_secs(265));
+        svc.clear_queue()?;
+        assert_eq!(svc.state()?.queue_remaining, Duration::from_secs(165));
+        svc.cycle_repeat()?; // all: time to the end of this pass
+        assert_eq!(svc.state()?.queue_remaining, Duration::from_secs(165));
+        svc.cycle_repeat()?; // one: time to the next restart
+        assert_eq!(svc.state()?.tracks_ahead, 0);
+        assert_eq!(svc.state()?.queue_remaining, Duration::from_secs(65));
+        Ok(())
+    }
+
+    #[test]
+    fn time_left_tracks_play_order_and_an_idle_queue() -> ServiceResult<()> {
+        let svc = PlaybackService::new(Arc::new(SilentPlayer));
+        assert_eq!(svc.state()?.queue_remaining, Duration::ZERO);
+        svc.add_to_queue(vec![track(9)])?;
+        assert_eq!(svc.state()?.queue_remaining, Duration::from_secs(100));
+        svc.clear_queue()?;
+        let mut longer = track(1);
+        longer.duration = Duration::from_secs(240);
+        svc.play_queue(vec![track(0), longer, track(2)], 1, PlaybackContext::Adhoc)?;
+        svc.handle_event(PlayerEvent::Paused {
+            position: Duration::from_secs(10),
+        })?;
+        svc.toggle_shuffle()?;
+        assert_eq!(svc.state()?.queue_remaining, Duration::from_secs(430));
+        svc.toggle_shuffle()?;
+        assert_eq!(svc.state()?.queue_remaining, Duration::from_secs(330));
+        Ok(())
     }
 
     #[test]

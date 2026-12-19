@@ -3,22 +3,28 @@
 use gpui::{Context, Div, FontWeight, IntoElement, div, prelude::*, px};
 
 use super::RootView;
+use super::art;
 use super::foundry::{self, Motion};
-use super::home::SERIF;
-use crate::theme::Theme;
+use crate::theme::{SERIF, Theme};
 
 /// Where "Get Spotify Premium" goes.
 const PREMIUM_URL: &str = "https://www.spotify.com/premium/";
 
 fn centered(theme: &Theme) -> Div {
     div()
-        .size_full()
+        .flex_1()
+        .relative()
         .flex()
         .flex_col()
         .items_center()
         .justify_center()
         .gap_2()
         .bg(theme.background)
+        .child(
+            art::layer(&art::FOUNDRY)
+                .object_fit(gpui::ObjectFit::Cover)
+                .opacity(0.19),
+        )
 }
 
 /// Shown while signing in.
@@ -27,6 +33,7 @@ pub(super) fn connecting(theme: &Theme) -> impl IntoElement {
         .child(
             div()
                 .text_xl()
+                .font_family(SERIF)
                 .font_weight(FontWeight::BOLD)
                 .child("Connecting to Spotify…"),
         )
@@ -43,6 +50,7 @@ pub(super) fn failed(message: &str, theme: &Theme) -> impl IntoElement {
         .child(
             div()
                 .text_xl()
+                .font_family(SERIF)
                 .font_weight(FontWeight::BOLD)
                 .child("Couldn't connect to Spotify"),
         )

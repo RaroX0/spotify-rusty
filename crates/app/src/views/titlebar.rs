@@ -10,8 +10,8 @@ use gpui::{
     WindowControlArea, div, img, prelude::*, px, rgb,
 };
 
-use super::RootView;
-use crate::theme::Theme;
+use super::{RootView, art};
+use crate::theme::{SERIF, Theme};
 
 /// Title bar height.
 pub(super) const HEIGHT: f32 = 34.;
@@ -24,11 +24,13 @@ pub(super) fn render(theme: &Theme, window: &Window, _cx: &mut Context<RootView>
         .id("titlebar")
         .h(px(HEIGHT))
         .flex_shrink_0()
+        .relative()
         .flex()
         .items_center()
         .bg(theme.iron)
         .border_b_1()
         .border_color(theme.brass.opacity(0.3))
+        .child(art::layer(&art::IRON).opacity(0.28))
         .child(
             div()
                 .id("titlebar-drag")
@@ -40,12 +42,13 @@ pub(super) fn render(theme: &Theme, window: &Window, _cx: &mut Context<RootView>
                 .gap_2()
                 .pl_3()
                 .child(rivet(theme))
-                .child(img(app_icon()).size(px(18.)).object_fit(ObjectFit::Contain))
+                .child(img(app_icon()).size(px(22.)).object_fit(ObjectFit::Contain))
                 .child(
                     div()
+                        .font_family(SERIF)
                         .text_xs()
                         .font_weight(FontWeight::BOLD)
-                        .text_color(theme.brass)
+                        .text_color(theme.brass_light)
                         .child("MUSIC ENGINE"),
                 )
                 .child(div().flex_1())

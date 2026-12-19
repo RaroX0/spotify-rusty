@@ -1,5 +1,6 @@
 //! GPUI views. The root view owns UI state; the region modules only render.
 
+mod art;
 mod attribution;
 mod belt;
 mod browse;

@@ -3,20 +3,23 @@
 use std::sync::Arc;
 
 use gpui::{
-    Context, Div, ElementId, FontWeight, IntoElement, KeyDownEvent, MouseButton, ObjectFit, Pixels,
-    SharedString, SharedUri, Stateful, Window, div, img, prelude::*, px, relative,
+    Context, Div, ElementId, FontWeight, IntoElement, KeyDownEvent, MouseButton, SharedString,
+    Stateful, Window, div, prelude::*, px, relative,
 };
 use rusty_models::{Artist, Track};
 
-use super::RootView;
 use super::foundry::{self, glyph};
 use super::library::{song_menu_button, song_menu_handlers};
-use crate::theme::Theme;
+use super::{RootView, art};
+use crate::theme::{MONO, SERIF, Theme};
 
-/// The album column takes this share of a row, up to [`ALBUM_MAX`], so
-/// titles keep room in narrow windows.
-const ALBUM_SHARE: f32 = 0.3;
-const ALBUM_MAX: f32 = 260.;
+/// Give titles more room on small screens without hiding the album link.
+fn album_column(compact: bool) -> Div {
+    div()
+        .w(relative(if compact { 0.19 } else { 0.30 }))
+        .max_w(px(260.))
+        .flex_shrink_0()
+}
 
 pub(super) fn render(
     view: &RootView,
@@ -45,23 +48,47 @@ pub(super) fn render(
 
     let playlist_id = selected.playlist.id.clone();
 
-    let header = div()
+    let count = if view.loading {
+        "Loading tracks…".to_string()
+    } else {
+        let n = selected.tracks.len();
+        format!("{n} {}", if n == 1 { "track" } else { "tracks" })
+    };
+    let details = div()
         .flex()
         .flex_col()
+        .flex_1()
+        .min_w_0()
         .gap_1()
         .child(
             div()
+                .flex()
+                .items_center()
+                .gap_2()
                 .text_xs()
-                .text_color(theme.text_muted)
-                .child("PLAYLIST"),
+                .text_color(theme.brass)
+                .font_weight(FontWeight::SEMIBOLD)
+                .child("PLAYLIST")
+                .child("·")
+                .child(div().text_color(theme.text_muted).child(count)),
         )
         .child(title(view, theme, window, cx))
-        .child(div().text_color(theme.text_muted).child(if view.loading {
-            "Loading tracks…".to_string()
-        } else {
-            format!("{} tracks", selected.tracks.len())
-        }))
         .child(actions(view, theme, cx));
+    let header = div()
+        .flex()
+        .relative()
+        .flex_shrink_0()
+        .items_center()
+        .gap_5()
+        .rounded_lg()
+        .overflow_hidden()
+        .when(!view.compact, |d| {
+            d.bg(theme.iron)
+                .p_4()
+                .child(art::panorama(theme).opacity(0.52))
+                .child(art::playlist(&playlist_id, px(116.)).shadow_lg())
+        })
+        .child(details);
 
     // Songs can be removed only from playlists you own.
     let remove_from = selected.playlist.owned.then(|| playlist_id.clone());
@@ -83,11 +110,14 @@ pub(super) fn render(
         })
         .collect();
 
-    panel.child(header).child(track_table(theme, rows))
+    panel
+        .child(header)
+        .child(track_table(view.compact, theme, rows))
 }
 
 /// Column headers above a list of track rows, with the rows scrolling below.
 pub(super) fn track_table(
+    compact: bool,
     theme: &Theme,
     rows: impl IntoIterator<Item = impl IntoElement>,
 ) -> impl IntoElement {
@@ -98,15 +128,11 @@ pub(super) fn track_table(
         .border_b_1()
         .border_color(theme.border)
         .text_xs()
-        .text_color(theme.text_muted)
+        .text_color(theme.brass)
+        .font_weight(FontWeight::SEMIBOLD)
         .child(div().w(px(32.)).child("#"))
         .child(div().flex_1().pl(px(52.)).child("TITLE"))
-        .child(
-            div()
-                .w(relative(ALBUM_SHARE))
-                .max_w(px(ALBUM_MAX))
-                .child("ALBUM"),
-        )
+        .child(album_column(compact).child("ALBUM"))
         .child(div().w(px(28.)))
         .child(div().w(px(56.)).text_right().pr_2().child("TIME"))
         .child(div().w(px(28.)));
@@ -151,11 +177,13 @@ pub(super) fn track_row(
         .py_1p5()
         .rounded_md()
         .cursor_pointer()
+        .when(is_playing, |d| d.bg(theme.selected.opacity(0.55)))
         .hover(|row| row.bg(theme.hover))
         .child(
             div()
                 .w(px(32.))
                 .flex_shrink_0()
+                .font_family(MONO)
                 .text_color(if is_playing {
                     theme.accent
                 } else {
@@ -164,7 +192,7 @@ pub(super) fn track_row(
                 .when(is_playing, |d| d.child(foundry::icon(glyph::PLAY, 10.)))
                 .when(!is_playing, |d| d.child((i % 1000 + 1).to_string())),
         )
-        .child(cover(track.album.cover.clone(), px(40.), theme).mr_3())
+        .child(art::cover(Some(&track.album), px(40.), theme).mr_3())
         .child(
             div()
                 .flex_1()
@@ -181,11 +209,8 @@ pub(super) fn track_row(
                 .child(artist_links(("row-artists", i), &track.artists, theme, cx)),
         )
         .child(
-            div()
+            album_column(view.compact)
                 .id(("row-album", i))
-                .w(relative(ALBUM_SHARE))
-                .max_w(px(ALBUM_MAX))
-                .flex_shrink_0()
                 .pr_2()
                 .truncate()
                 .text_color(theme.text_muted)
@@ -232,29 +257,12 @@ pub(super) fn track_row(
             div()
                 .w(px(56.))
                 .flex_shrink_0()
+                .font_family(MONO)
                 .text_right()
                 .pr_2()
                 .text_color(theme.text_muted)
                 .child(track.duration_label()),
         )
-}
-
-/// Album art, or a grey square while there is none.
-pub(super) fn cover(url: Option<String>, size: Pixels, theme: &Theme) -> Div {
-    let frame = div()
-        .size(size)
-        .flex_shrink_0()
-        .rounded_md()
-        .overflow_hidden()
-        .bg(theme.selected);
-    match url {
-        Some(url) => frame.child(
-            img(SharedUri::from(url))
-                .size_full()
-                .object_fit(ObjectFit::Cover),
-        ),
-        None => frame,
-    }
 }
 
 /// Artist names, each opening that artist's page.
@@ -320,6 +328,7 @@ fn title(
         return div()
             .id("playlist-title")
             .text_3xl()
+            .font_family(SERIF)
             .font_weight(FontWeight::BOLD)
             .truncate()
             .child(playlist.name.clone())
@@ -381,7 +390,7 @@ fn title(
 
 /// Pin, rename and remove buttons under the playlist name.
 fn actions(view: &RootView, theme: &Theme, cx: &mut Context<RootView>) -> impl IntoElement {
-    let row = div().flex().gap_2().pt_2();
+    let row = div().flex().flex_wrap().gap_2().pt_2();
     let Some(selected) = view.selected.as_ref() else {
         return row;
     };
@@ -391,8 +400,8 @@ fn actions(view: &RootView, theme: &Theme, cx: &mut Context<RootView>) -> impl I
         div()
             .id("play-playlist")
             .px_4()
-            .py_1()
-            .rounded_full()
+            .py_1p5()
+            .rounded_md()
             .bg(theme.accent)
             .text_color(theme.background)
             .font_weight(FontWeight::BOLD)
@@ -423,8 +432,9 @@ fn actions(view: &RootView, theme: &Theme, cx: &mut Context<RootView>) -> impl I
         div()
             .id(id)
             .px_3()
-            .py_1()
-            .rounded_full()
+            .py_1p5()
+            .rounded_md()
+            .bg(theme.surface)
             .border_1()
             .border_color(if danger { theme.accent } else { theme.border })
             .text_xs()

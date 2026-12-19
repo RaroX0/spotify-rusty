@@ -11,6 +11,7 @@ use gpui::{
     linear_color_stop, linear_gradient, point, prelude::*, px,
 };
 
+use super::art;
 use crate::theme::Theme;
 
 /// The Windows 11 icon font. Its glyphs sit centered in their box, unlike
@@ -57,7 +58,7 @@ pub(super) fn heart(liked: bool) -> &'static str {
 }
 
 /// How hard the boiler works while music plays (0 to 1). Drives the
-/// tremble, the gears and the gauge.
+/// tremble and the gears.
 const PRESSURE: f32 = 0.30;
 /// The simulated beat. Nothing listens to the audio.
 const BPM: f32 = 112.0;
@@ -93,8 +94,6 @@ pub(super) struct Motion {
     pub(super) parts: [(f32, f32); PARTS],
     /// This frame's shake of the content, in pixels.
     pub(super) offset: (f32, f32),
-    /// Gauge reading, 0 to 1.
-    pub(super) needle: f32,
     /// The cover glow on Home: breathes while playing (0 to 1).
     pub(super) glow: f32,
 }
@@ -112,7 +111,6 @@ impl Default for Motion {
             jitter: (0.0, 0.0),
             parts: [(0.0, 0.0); PARTS],
             offset: (0.0, 0.0),
-            needle: 0.0,
             glow: 0.2,
         }
     }
@@ -198,12 +196,6 @@ impl Motion {
         if !reduce {
             self.valve = (self.valve + self.spin * dt) % 360.0;
         }
-        let wobble = if reduce {
-            0.0
-        } else {
-            self.random() * 0.02 * pressure
-        };
-        self.needle = (pressure * (0.75 + 0.25 * beat) + wobble).clamp(0.0, 1.0);
     }
 }
 
@@ -237,18 +229,6 @@ fn paint(window: &mut Window, path: PathBuilder, color: Hsla) {
     if let Ok(path) = path.build() {
         window.paint_path(path, color);
     }
-}
-
-fn circle_points(center: Point<Pixels>, radius: f32, steps: usize) -> Vec<Point<Pixels>> {
-    (0..steps)
-        .map(|i| {
-            let a = i as f32 / steps as f32 * TAU;
-            point(
-                center.x + px(radius * a.cos()),
-                center.y + px(radius * a.sin()),
-            )
-        })
-        .collect()
 }
 
 fn dot(window: &mut Window, center: Point<Pixels>, radius: f32, color: Hsla) {
@@ -292,16 +272,14 @@ fn plate_points(b: Bounds<Pixels>) -> Vec<Point<Pixels>> {
 
 /// A riveted iron plate behind a panel. Put it first in a `relative()` div.
 pub(super) fn plate(theme: &Theme, shake: (f32, f32)) -> impl IntoElement {
-    let body = theme.surface.opacity(0.9);
-    let edge = theme.brass.opacity(0.28);
-    let rivet = theme.brass.opacity(0.5);
-    canvas(
+    let body = theme.surface.opacity(0.79);
+    let edge = theme.brass.opacity(0.39);
+    let rivet = theme.brass_dark;
+    let glint = theme.brass_light.opacity(0.8);
+    let recess = theme.background;
+    let plate = canvas(
         |_, _, _| {},
         move |b, (), window, _| {
-            let b = Bounds::new(
-                point(b.origin.x + px(shake.0), b.origin.y + px(shake.1)),
-                b.size,
-            );
             let points = plate_points(b);
             paint(window, polygon(&points), body);
             paint(window, polyline(&points, 1.0, true), edge);
@@ -313,49 +291,77 @@ pub(super) fn plate(theme: &Theme, shake: (f32, f32)) -> impl IntoElement {
                 point(x0 + px(6.), y1 - px(6.)),
                 point(x1 - px(20.), y1 - px(6.)),
             ] {
-                dot(window, c, 1.6, rivet);
+                dot(window, c, 3., recess);
+                dot(window, c, 2.2, rivet);
+                dot(window, point(c.x - px(0.6), c.y - px(0.7)), 1., glint);
             }
         },
     )
-    .absolute()
-    .top_0()
-    .left_0()
-    .size_full()
+    .size_full();
+    div()
+        .absolute()
+        .left(px(shake.0))
+        .top(px(shake.1))
+        .size_full()
+        .child(plate)
+        .child(
+            div()
+                .absolute()
+                .top_2()
+                .bottom_2()
+                .left_2()
+                .right_2()
+                .child(art::layer(&art::IRON).opacity(0.24)),
+        )
+        // Fixed-size patches keep the bare centers aligned with the rivets
+        // even on very wide plates like the transport bar.
+        .child(
+            gpui::img(art::SEEP.clone())
+                .absolute()
+                .top(px(1.))
+                .right(px(1.))
+                .w(px(152.))
+                .h(px(43.)),
+        )
+        .child(
+            gpui::img(art::SCALE.clone())
+                .absolute()
+                .bottom(px(1.))
+                .left(px(1.))
+                .w(px(152.))
+                .h(px(43.)),
+        )
 }
 
-fn gear(
-    window: &mut Window,
-    center: Point<Pixels>,
-    radius: f32,
-    teeth: usize,
-    degrees: f32,
-    color: Hsla,
-    hub: Hsla,
-) {
-    let step = TAU / teeth as f32;
-    let start = degrees.to_radians();
-    let inner = radius * 0.84;
-    let at = |r: f32, a: f32| point(center.x + px(r * a.cos()), center.y + px(r * a.sin()));
-    let mut points = Vec::with_capacity(teeth * 4);
-    for i in 0..teeth {
-        let a = start + i as f32 * step;
-        points.extend([
-            at(inner, a),
-            at(radius, a + step * 0.12),
-            at(radius, a + step * 0.42),
-            at(inner, a + step * 0.54),
-        ]);
-    }
-    paint(window, polygon(&points), color);
-    paint(
-        window,
-        polygon(&circle_points(center, radius * 0.32, 24)),
-        hub,
-    );
-    for i in 0..6 {
-        let a = start + i as f32 * TAU / 6.0;
-        dot(window, at(radius * 0.58, a), radius * 0.09, hub);
-    }
+// The cog has eight identical sectors. One 45° turn under fixed lighting
+// loops seamlessly. All gears share the same decoded 8 × 10 sprite sheet.
+const COLUMNS: usize = 8;
+const ROWS: usize = 10;
+
+fn cog_frame(degrees: f32) -> usize {
+    let frames = COLUMNS * ROWS;
+    (degrees.rem_euclid(45.) * frames as f32 / 45.).round() as usize % frames
+}
+
+pub(super) fn gear(degrees: f32) -> impl IntoElement {
+    let frame = cog_frame(degrees);
+    canvas(
+        |_, window, cx| art::COG.clone().use_render_image(window, cx),
+        move |b, image, window, _| {
+            let Some(image) = image else { return };
+            let (w, h) = (b.size.width, b.size.height);
+            // GPUI clips the full image to `b` before drawing the selected tile.
+            let sheet = Bounds::new(
+                point(
+                    b.origin.x - w * (frame % COLUMNS) as f32,
+                    b.origin.y - h * (frame / COLUMNS) as f32,
+                ),
+                gpui::size(w * COLUMNS as f32, h * ROWS as f32),
+            );
+            let _ = window.paint_image(b, sheet, Default::default(), image, 0, false);
+        },
+    )
+    .size_full()
 }
 
 /// Everything behind the panels: a lamp glow, slowly turning gears, and the
@@ -363,8 +369,6 @@ fn gear(
 pub(super) fn backdrop(theme: &Theme, motion: &Motion) -> impl IntoElement {
     let (jx, jy) = motion.jitter;
     let angle = motion.gear;
-    let gear_color = theme.iron_light.opacity(0.55);
-    let hub = theme.background;
     let pipe_light = theme.iron_light;
     let pipe_dark = theme.iron;
     let flange = theme.brass.opacity(0.55);
@@ -375,26 +379,6 @@ pub(super) fn backdrop(theme: &Theme, motion: &Motion) -> impl IntoElement {
             let o = point(b.origin.x + px(jx), b.origin.y + px(jy));
             let (w, h) = (f32::from(b.size.width), f32::from(b.size.height));
             let at = |x: f32, y: f32| point(o.x + px(x), o.y + px(y));
-            gear(window, at(70., 190.), 130., 14, angle, gear_color, hub);
-            gear(
-                window,
-                at(232., 96.),
-                64.,
-                10,
-                -angle * 2.03 + 9.,
-                gear_color,
-                hub,
-            );
-            gear(
-                window,
-                at(w - 150., h - 190.),
-                96.,
-                12,
-                angle * 1.4,
-                gear_color,
-                hub,
-            );
-
             // Pipes: a lit top edge fading to dark iron.
             let thick = 10.;
             let bottom = Bounds::new(at(0., h - 12.), gpui::size(px(w - 6.), px(thick)));
@@ -470,37 +454,76 @@ pub(super) fn backdrop(theme: &Theme, motion: &Motion) -> impl IntoElement {
                 .rounded_full()
                 .shadow(vec![glow(theme.accent.opacity(0.08), 300., 120.)]),
         )
+        // Each speed makes a whole number of sectors per turn of the
+        // driving gear, so even the counter-rotating cog wraps cleanly.
+        .child(
+            div()
+                .absolute()
+                .left(px(jx - 74.))
+                .top(px(jy + 46.))
+                .size(px(288.))
+                .child(gear(angle)),
+        )
+        .child(
+            div()
+                .absolute()
+                .left(px(jx + 158.))
+                .top(px(jy + 22.))
+                .size(px(148.))
+                .child(gear(-angle * 2. + 9.)),
+        )
+        .child(
+            div()
+                .absolute()
+                .right(px(42. - jx))
+                .bottom(px(82. - jy))
+                .size(px(216.))
+                .child(gear(angle * 1.375)),
+        )
         .child(pipes)
+        // Move both oxide washes with the underlying pipework.
+        .child(
+            div()
+                .absolute()
+                .left(px(jx))
+                .bottom(px(2. - jy))
+                .w_full()
+                .h(px(10.))
+                .child(art::layer(&art::PIPE)),
+        )
+        .child(
+            div()
+                .absolute()
+                .right(px(2. - jx))
+                .top(px(jy))
+                .h_full()
+                .w(px(10.))
+                .child(art::layer(&art::RISER)),
+        )
 }
 
 /// The play button's valve wheel: a brass rim, five spokes and a hub.
 pub(super) fn valve(degrees: f32, playing: bool, theme: &Theme) -> impl IntoElement {
-    let rim = theme.brass;
-    let spoke = theme.brass.opacity(0.75);
-    let hub = theme.iron;
+    let spoke = theme.brass;
     let mark = theme.text;
-    canvas(
+    let moving = canvas(
         |_, _, _| {},
         move |b, (), window, _| {
             let c = b.center();
-            let r = f32::from(b.size.width.min(b.size.height)) / 2. - 2.;
-            paint(window, polyline(&circle_points(c, r, 40), 3.0, true), rim);
+            let r = f32::from(b.size.width.min(b.size.height)) / 2.;
             let start = degrees.to_radians();
             for i in 0..5 {
                 let a = start + i as f32 * TAU / 5.0;
-                let from = point(c.x + px(r * 0.45 * a.cos()), c.y + px(r * 0.45 * a.sin()));
-                let to = point(c.x + px(r * a.cos()), c.y + px(r * a.sin()));
-                paint(window, polyline(&[from, to], 2.0, false), spoke);
+                let at = |s: f32| point(c.x + px(r * s * a.cos()), c.y + px(r * s * a.sin()));
+                paint(
+                    window,
+                    polyline(&[at(0.58), at(0.77)], r * 0.12, false),
+                    spoke,
+                );
             }
-            paint(window, polygon(&circle_points(c, r * 0.5, 28)), hub);
-            paint(
-                window,
-                polyline(&circle_points(c, r * 0.5, 28), 1.5, true),
-                rim,
-            );
             // Play or pause, centered on the hub (a triangle's visual centre
             // is right of its box's centre, so it is shifted back a little).
-            let s = r * 0.22;
+            let s = r * 0.25;
             if playing {
                 for dx in [-s * 0.45, s * 0.45] {
                     let bar = Bounds::new(
@@ -510,7 +533,7 @@ pub(super) fn valve(degrees: f32, playing: bool, theme: &Theme) -> impl IntoElem
                     window.paint_quad(fill(bar, mark).corner_radii(px(0.8)));
                 }
             } else {
-                let x = c.x - px(s * 0.25);
+                let x = c.x;
                 let tri = [
                     point(x - px(s * 0.55), c.y - px(s * 0.85)),
                     point(x + px(s * 1.0), c.y),
@@ -523,79 +546,12 @@ pub(super) fn valve(degrees: f32, playing: bool, theme: &Theme) -> impl IntoElem
     .absolute()
     .top_0()
     .left_0()
-    .size_full()
-}
-
-/// A brass gear filling its box, turned by `degrees` (the one peeking out
-/// from behind the cover on Home).
-pub(super) fn cover_gear(degrees: f32, theme: &Theme) -> impl IntoElement {
-    let body = theme.brass.opacity(0.85);
-    let hub = theme.surface;
-    canvas(
-        |_, _, _| {},
-        move |b, (), window, _| {
-            let r = f32::from(b.size.width.min(b.size.height)) / 2.;
-            gear(window, b.center(), r, 14, degrees, body, hub);
-        },
-    )
-    .absolute()
-    .top_0()
-    .left_0()
-    .size_full()
-}
-
-/// A brass frame with cut top-left and bottom-right corners and four
-/// rivets, for the cover on Home. Put the art on top, inset by `inset`.
-pub(super) fn brass_frame(cut: f32, theme: &Theme) -> impl IntoElement {
-    let light = theme.brass_light;
-    let mid = theme.brass;
-    let dark = theme.brass_dark;
-    let shadow = theme.iron.opacity(0.7);
-    canvas(
-        |_, _, _| {},
-        move |b, (), window, _| {
-            let (x0, y0) = (b.origin.x, b.origin.y);
-            let (x1, y1) = (x0 + b.size.width, y0 + b.size.height);
-            let c = px(cut);
-            let outline = [
-                point(x0 + c, y0),
-                point(x1, y0),
-                point(x1, y1 - c),
-                point(x1 - c, y1),
-                point(x0, y1),
-                point(x0, y0 + c),
-            ];
-            let drop: Vec<_> = outline
-                .iter()
-                .map(|p| point(p.x + px(6.), p.y + px(10.)))
-                .collect();
-            paint(window, polygon(&drop), shadow);
-            if let Ok(path) = polygon(&outline).build() {
-                window.paint_path(
-                    path,
-                    linear_gradient(
-                        135.,
-                        linear_color_stop(light, 0.),
-                        linear_color_stop(dark, 1.),
-                    ),
-                );
-            }
-            paint(window, polyline(&outline, 1.0, true), mid);
-            for p in [
-                point(x0 + c + px(6.), y0 + px(5.)),
-                point(x1 - px(5.), y0 + px(5.)),
-                point(x0 + px(5.), y1 - px(5.)),
-                point(x1 - c - px(6.), y1 - px(5.)),
-            ] {
-                dot(window, p, 3.2, dark);
-                dot(window, point(p.x - px(0.8), p.y - px(0.8)), 2.2, light);
-            }
-        },
-    )
-    .absolute()
-    .top_0()
-    .left_0()
-    .size_full()
+    .size_full();
+    div()
+        .size_full()
+        .relative()
+        .child(art::layer(&art::VALVE))
+        .child(moving)
 }
 
 /// Points along an arc; angles in degrees, 0 pointing up, clockwise.
@@ -611,50 +567,39 @@ fn arc(c: Point<Pixels>, r: f32, from: f32, to: f32, steps: usize) -> Vec<Point<
 
 /// A pressure gauge: a 240° dial with ticks, a red zone and a needle.
 pub(super) fn gauge(value: f32, theme: &Theme) -> impl IntoElement {
-    let face = theme.iron;
-    let rim = theme.brass.opacity(0.8);
-    let tick = theme.text_muted;
-    let danger = theme.accent;
-    let needle = theme.text;
-    canvas(
+    let needle = theme.iron;
+    let pin = theme.brass;
+    let hand = canvas(
         |_, _, _| {},
         move |b, (), window, _| {
             let c = b.center();
-            let r = f32::from(b.size.width.min(b.size.height)) / 2. - 2.;
-            paint(window, polygon(&circle_points(c, r, 36)), face);
-            paint(window, polyline(&circle_points(c, r, 36), 2.0, true), rim);
-            paint(
-                window,
-                polyline(&arc(c, r - 5., 72., 120., 8), 2.5, false),
-                danger,
-            );
-            for i in 0..=8 {
-                let a = -120. + 30. * i as f32;
-                let outer = arc(c, r - 3., a, a, 0)[0];
-                let inner = arc(c, r - 7., a, a, 0)[0];
-                paint(window, polyline(&[inner, outer], 1.0, false), tick);
-            }
+            let r = f32::from(b.size.width.min(b.size.height)) / 2.;
             let a = -120. + 240. * value.clamp(0., 1.);
-            let tip = arc(c, r - 5., a, a, 0)[0];
-            paint(window, polyline(&[c, tip], 1.5, false), needle);
-            dot(window, c, 2.5, rim);
+            let tip = arc(c, r * 0.58, a, a, 0)[0];
+            let tail = arc(c, -r * 0.17, a, a, 0)[0];
+            paint(window, polyline(&[tail, tip], 1.8, false), needle);
+            dot(window, c, r * 0.12, needle);
+            dot(window, c, r * 0.055, pin);
         },
     )
     .absolute()
     .top_0()
     .left_0()
-    .size_full()
+    .size_full();
+    div()
+        .size_full()
+        .relative()
+        .child(art::layer(&art::GAUGE))
+        .child(hand)
 }
 
 /// The volume dial: an iron knob with a brass rim, a ring of ticks lit up
 /// to the level, and a pointer.
 pub(super) fn dial(value: f32, theme: &Theme) -> impl IntoElement {
-    let knob = theme.surface;
-    let rim = theme.brass;
     let lit = theme.accent;
-    let unlit = theme.border;
+    let unlit = theme.iron_light;
     let pointer = theme.text;
-    canvas(
+    let markings = canvas(
         |_, _, _| {},
         move |b, (), window, _| {
             let c = b.center();
@@ -663,24 +608,26 @@ pub(super) fn dial(value: f32, theme: &Theme) -> impl IntoElement {
             for i in 0..=12 {
                 let t = i as f32 / 12.;
                 let a = -135. + 270. * t;
-                let outer = arc(c, r - 1., a, a, 0)[0];
-                let inner = arc(c, r - 4., a, a, 0)[0];
+                let outer = arc(c, r, a, a, 0)[0];
+                let inner = arc(c, r * 0.84, a, a, 0)[0];
                 let color = if t <= value + 1e-3 { lit } else { unlit };
                 paint(window, polyline(&[inner, outer], 1.5, false), color);
             }
-            let kr = r - 7.;
-            paint(window, polygon(&circle_points(c, kr, 32)), knob);
-            paint(window, polyline(&circle_points(c, kr, 32), 2.0, true), rim);
             let a = -135. + 270. * value;
-            let from = arc(c, kr * 0.25, a, a, 0)[0];
-            let to = arc(c, kr - 3., a, a, 0)[0];
+            let from = arc(c, r * 0.16, a, a, 0)[0];
+            let to = arc(c, r * 0.53, a, a, 0)[0];
             paint(window, polyline(&[from, to], 2.0, false), pointer);
         },
     )
     .absolute()
     .top_0()
     .left_0()
-    .size_full()
+    .size_full();
+    div()
+        .size_full()
+        .relative()
+        .child(art::layer(&art::DIAL))
+        .child(markings)
 }
 
 /// The progress track as a row of segments, lit up to `value`.
@@ -722,6 +669,15 @@ pub(super) fn segments(value: f32, theme: &Theme) -> impl IntoElement {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cog_frames_loop_in_both_directions() {
+        assert_eq!(cog_frame(0.), cog_frame(45.));
+        assert_eq!(cog_frame(-0.5625), COLUMNS * ROWS - 1);
+        for speed in [1., -2., 1.375, 0.75] {
+            assert_eq!(cog_frame(360. * speed), 0);
+        }
+    }
 
     #[test]
     fn arc_points_are_finite_even_for_a_single_point() {

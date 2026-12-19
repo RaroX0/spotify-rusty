@@ -1,20 +1,20 @@
 //! Home: a calm welcome with the search bar when nothing is playing, and a
 //! "now playing" view (big cover, song, what's next) once music is on.
 
-use std::time::Duration;
+mod welcome;
 
 use gpui::{
-    Animation, AnimationExt, Context, ElementId, FontWeight, IntoElement, SharedString, Window,
-    div, prelude::*, px,
+    Context, ElementId, FontWeight, IntoElement, ObjectFit, SharedString, Window, div,
+    linear_color_stop, linear_gradient, prelude::*, px,
 };
 use rusty_models::{PlaybackContext, RepeatMode};
 
 use super::foundry::{ICON_FONT, glyph};
 use super::now_playing::{clock, control, slider, valve_button, volume_dial};
 use super::search::search_field;
-use super::track_list::{artist_links, cover};
-use super::{MainPanel, RootView, Slider, foundry};
-use crate::theme::Theme;
+use super::track_list::artist_links;
+use super::{MainPanel, RootView, Slider, art, foundry};
+use crate::theme::{MONO, SERIF, Theme};
 
 pub(super) fn render(
     view: &RootView,
@@ -33,68 +33,20 @@ pub(super) fn render(
         .gap_4();
     match view.playback.current.is_some() {
         true => now_playing(view, theme, window, panel, cx).into_any_element(),
-        false => welcome(view, theme, window, panel, cx).into_any_element(),
+        false => welcome::render(view, theme, window, panel, cx).into_any_element(),
     }
 }
 
-fn welcome(
-    view: &RootView,
-    theme: &Theme,
-    window: &Window,
-    panel: gpui::Stateful<gpui::Div>,
-    cx: &mut Context<RootView>,
-) -> impl IntoElement {
-    let first_name = view
-        .account
-        .as_deref()
-        .and_then(|name| name.split_whitespace().next())
-        .map(str::to_owned);
-    let greeting = match first_name {
-        Some(name) => format!("Welcome back, {name}"),
-        None => "Welcome".to_owned(),
+/// Subtract the sidebar, window gutters and Home's panel padding.
+fn main_width(view: &RootView, theme: &Theme, width: f32) -> f32 {
+    let sidebar = if view.compact {
+        200.
+    } else {
+        f32::from(theme.sidebar_width)
     };
-    panel
-        .items_center()
-        .justify_center()
-        .child(
-            div()
-                .w_full()
-                .max_w(px(560.))
-                .flex()
-                .flex_col()
-                .items_center()
-                .gap_4()
-                .child(
-                    div()
-                        .text_3xl()
-                        .font_weight(FontWeight::BOLD)
-                        .child(greeting),
-                )
-                .child(
-                    div()
-                        .text_color(theme.text_muted)
-                        .child("Search for a song, or pick a playlist on the left."),
-                )
-                .child(search_field(view, true, false, theme, window, cx))
-                .child(
-                    div()
-                        .pt_2()
-                        .text_xs()
-                        .text_color(theme.text_muted)
-                        .child("Just start typing to search · F1 for keyboard shortcuts"),
-                ),
-        )
-        .with_animation(
-            "home-in",
-            Animation::new(Duration::from_millis(250)),
-            |el, delta| el.opacity(delta),
-        )
+    width - sidebar - 82.
 }
 
-/// Serif for the song title on Home (ships with Windows).
-pub(super) const SERIF: &str = "Georgia";
-/// Monospace for times and numbers, so they don't jiggle as they change.
-pub(super) const MONO: &str = "Consolas";
 /// Width of the queue column beside the now-playing card, at most.
 const QUEUE_W: f32 = 372.;
 /// Below this main-panel width the queue moves under the card.
@@ -117,8 +69,7 @@ fn now_playing(
     // Lay out for the room there is.
     let viewport = window.viewport_size();
     let (vw, vh) = (f32::from(viewport.width), f32::from(viewport.height));
-    let sidebar = if view.compact { 200. } else { 240. };
-    let main_w = vw - sidebar - 82.;
+    let main_w = main_width(view, theme, vw);
     let beside = main_w >= SIDE_BY_SIDE;
     let queue_w = (main_w * 0.33).clamp(280., QUEUE_W);
     let card_w = if beside {
@@ -141,6 +92,31 @@ fn now_playing(
         .child(foundry::plate(theme, (0., 0.)))
         .child(
             div()
+                .absolute()
+                .bottom_2()
+                .left_2()
+                .right_2()
+                .top_2()
+                .child(
+                    art::layer(&art::FOUNDRY)
+                        .object_fit(ObjectFit::Cover)
+                        .opacity(0.24 + 0.06 * view.motion.glow),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full()
+                        .bg(linear_gradient(
+                            180.,
+                            linear_color_stop(theme.surface, 0.45),
+                            linear_color_stop(theme.surface.opacity(0.), 1.),
+                        )),
+                ),
+        )
+        .child(
+            div()
                 .id("home-card-scroll")
                 .size_full()
                 .overflow_y_scroll()
@@ -150,6 +126,7 @@ fn now_playing(
                 .flex()
                 .flex_col()
                 .gap_5()
+                .when(vh < 560., |d| d.pt_4().gap_3())
                 .child(song(view, &track, art, theme, cx))
                 .child(controls(view, card_w - 48., theme, cx))
                 .children(more_by(view, &track, card_w - 48., theme, cx))
@@ -180,6 +157,18 @@ fn now_playing(
                                     .pt_4()
                                     .px_2()
                                     .pb_3()
+                                    .child(
+                                        div()
+                                            .mx_2p5()
+                                            .pb_3()
+                                            .mb_1()
+                                            .border_b_1()
+                                            .border_color(theme.border)
+                                            .font_family(SERIF)
+                                            .font_weight(FontWeight::BOLD)
+                                            .text_xl()
+                                            .child("Up next"),
+                                    )
                                     .child(
                                         div()
                                             .id("home-queue-scroll")
@@ -229,7 +218,7 @@ fn song(
 ) -> impl IntoElement {
     let k = art / 300.;
     let (sx, sy) = view.motion.parts[foundry::part::BEZEL];
-    let inset = (9. * k).max(5.);
+    let inset = art * 0.032;
     let cover_box = div()
         .relative()
         .flex_shrink_0()
@@ -238,10 +227,10 @@ fn song(
         .child(
             div()
                 .absolute()
-                .left(px(-54. * k))
-                .top(px(-50. * k))
-                .size(px(210. * k))
-                .child(foundry::cover_gear(view.motion.gear * 0.6, theme)),
+                .left(px(-56. * k))
+                .top(px(-54. * k))
+                .size(px(180. * k))
+                .child(foundry::gear(view.motion.gear * 0.75)),
         )
         .child(
             div()
@@ -249,15 +238,17 @@ fn song(
                 .left(px(sx))
                 .top(px(sy))
                 .size_full()
-                .child(foundry::brass_frame(22. * k, theme))
+                .shadow_lg()
+                .child(art::layer(&art::FRAME))
                 .child(div().absolute().left(px(inset)).top(px(inset)).child(
-                    cover(track.album.cover.clone(), px(art - inset * 2.), theme).rounded_sm(),
+                    art::cover(Some(&track.album), px(art - inset * 2.), theme).rounded_sm(),
                 )),
         );
 
-    let kick = match context_name(view, track) {
-        Some(name) => format!("Now playing · from {name}"),
-        None => "Now playing".to_owned(),
+    let kick = if view.playback.is_playing {
+        "Now playing"
+    } else {
+        "Paused"
     };
     let title_size = (36. * k).clamp(24., 36.);
     let album_id = track.album.id.clone();
@@ -329,7 +320,14 @@ fn song(
         .flex()
         .flex_col()
         .gap_2()
-        .child(kicker(kick, theme.brass).line_clamp(2))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(div().size(px(7.)).rounded_full().bg(theme.accent))
+                .child(kicker(kick, theme.brass)),
+        )
         .child(
             div()
                 .font_family(SERIF)
@@ -363,9 +361,26 @@ fn song(
             ),
         )
         .child(div().flex_1())
+        .when_some(
+            context_name(view, track).filter(|_| art >= 230.),
+            |d, name| {
+                d.child(
+                    div()
+                        .truncate()
+                        .text_xs()
+                        .text_color(theme.text_muted)
+                        .child(format!("From {name}")),
+                )
+            },
+        )
         .child(progress);
 
-    div().flex().gap_6().child(cover_box).child(details)
+    div()
+        .flex()
+        .flex_shrink_0()
+        .gap_6()
+        .child(cover_box)
+        .child(details)
 }
 
 /// Shuffle, previous, the valve, next, repeat, mini player, and the dial.
@@ -499,7 +514,7 @@ fn more_by(
                 .gap_1()
                 .cursor_pointer()
                 .hover(|d| d.opacity(0.85))
-                .child(cover(album.cover.clone(), px(tile), theme))
+                .child(art::cover(Some(album), px(tile), theme))
                 .child(div().truncate().child(album.name.clone()))
                 .child(
                     div()
@@ -575,7 +590,7 @@ fn queue_row(
                 .text_color(theme.text_muted)
                 .child(n.to_string()),
         )
-        .child(cover(track.album.cover.clone(), px(36.), theme).rounded_sm())
+        .child(art::cover(Some(&track.album), px(40.), theme).rounded_sm())
         .child(
             div()
                 .flex_1()
@@ -611,7 +626,7 @@ fn section_head(left: String, right: String, theme: &Theme) -> impl IntoElement 
         .px_2p5()
         .pt_2()
         .pb_1()
-        .child(kicker(left, theme.text_muted).truncate())
+        .child(kicker(left, theme.brass).truncate())
         .child(
             div()
                 .flex_shrink_0()

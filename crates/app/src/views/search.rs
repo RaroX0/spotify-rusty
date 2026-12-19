@@ -172,16 +172,20 @@ pub(super) fn search_field(
         .flex()
         .items_center()
         .gap_3()
-        .rounded_full()
+        .rounded_lg()
         .border_1()
-        .border_color(if focused { theme.accent } else { theme.border })
-        .bg(theme.surface)
+        .border_color(if focused {
+            theme.accent
+        } else {
+            theme.brass_dark
+        })
+        .bg(theme.iron)
         .cursor_text()
         .when(large, |d| d.px_5().py_3().text_lg())
         .when(!large, |d| d.px_4().py_2())
         .child(
             foundry::icon(foundry::glyph::SEARCH, if large { 16. } else { 13. })
-                .text_color(theme.text_muted),
+                .text_color(theme.brass),
         )
         .child(text)
         .when(wide && !focused, |d| {
@@ -192,7 +196,7 @@ pub(super) fn search_field(
                     .rounded_sm()
                     .border_1()
                     .border_color(theme.border)
-                    .font_family(super::home::MONO)
+                    .font_family(crate::theme::MONO)
                     .text_xs()
                     .text_color(theme.text_muted)
                     .child("Ctrl F"),
@@ -262,10 +266,11 @@ pub(super) fn results(
                 .flex()
                 .flex_col()
                 .gap_1()
-                .child(div().text_xs().text_color(theme.text_muted).child("SEARCH"))
+                .child(div().text_xs().text_color(theme.brass).child("SEARCH"))
                 .child(
                     div()
                         .text_3xl()
+                        .font_family(crate::theme::SERIF)
                         .font_weight(FontWeight::BOLD)
                         .truncate()
                         .child(format!("“{}”", results.query)),
@@ -277,5 +282,5 @@ pub(super) fn results(
                         .child(status),
                 ),
         )
-        .child(track_table(theme, rows))
+        .child(track_table(view.compact, theme, rows))
 }
