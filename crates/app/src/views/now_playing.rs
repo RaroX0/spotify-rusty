@@ -261,7 +261,7 @@ pub(super) fn render(
                 .child("Queue")
                 .on_click(cx.listener(|view, _, _, cx| view.toggle_queue(cx))),
         )
-        .child(volume_dial("volume-dial", 46., volume, view, theme, cx))
+        .child(volume_dial("volume-dial", 46., volume, theme, cx))
         .child(
             div()
                 .w(px(36.))
@@ -362,65 +362,72 @@ pub(super) fn valve_button(
         }))
 }
 
+fn dragged_volume((y, start): (Pixels, f32), pointer_y: Pixels) -> f32 {
+    // Two logical pixels per percentage point, matching Soloist's precision.
+    let percent = (start * 100.0).round() + (f32::from(y - pointer_y) / 2.0).round();
+    percent.clamp(0.0, 100.0) / 100.0
+}
+
+fn scrolled_volume(volume: f32, delta: gpui::ScrollDelta) -> f32 {
+    // Windows reports several lines per notch. Cap it at one percentage
+    // point, preserving smaller deltas from high-resolution devices.
+    let step = (f32::from(delta.pixel_delta(px(20.)).y) / 20.0).clamp(-1.0, 1.0);
+    (volume + step / 100.0).clamp(0.0, 1.0)
+}
+
 /// The volume dial: scroll over it, or drag up and down.
 pub(super) fn volume_dial(
     id: &'static str,
     size: f32,
     value: f32,
-    view: &RootView,
     theme: &Theme,
     cx: &mut Context<RootView>,
 ) -> impl IntoElement {
+    // Listen beyond the dial and check live state: a quick drag can finish
+    // before the next paint, including a release with no intervening move.
     let entity = cx.entity();
-    let dragging = view.dial_anchor.is_some();
     let input = canvas(
         |_, _, _| {},
-        move |bounds, (), window, _| {
-            let on_down = entity.clone();
-            window.on_mouse_event(move |event: &MouseDownEvent, phase, _, cx| {
-                if phase == DispatchPhase::Bubble
-                    && event.button == MouseButton::Left
-                    && bounds.contains(&event.position)
-                {
-                    on_down.update(cx, |view, cx| {
-                        let start = match view.drag {
-                            Some((Slider::Volume, v)) => v,
-                            _ => view.playback.volume,
-                        };
-                        view.dial_anchor = Some((event.position.y, start));
-                        view.drag = Some((Slider::Volume, start));
-                        cx.notify();
-                    });
-                }
-            });
-            if !dragging {
-                return;
-            }
+        move |_, (), window, _| {
             let on_move = entity.clone();
             window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
-                if phase == DispatchPhase::Bubble {
+                if phase == DispatchPhase::Capture
+                    && let Some(anchor) = on_move.read(cx).dial_anchor
+                {
                     on_move.update(cx, |view, cx| {
-                        if let Some((y, start)) = view.dial_anchor {
-                            let value =
-                                (start + f32::from(y - event.position.y) / 150.0).clamp(0.0, 1.0);
+                        if event.dragging() {
+                            let value = dragged_volume(anchor, event.position.y);
                             view.slider_moved(Slider::Volume, value, cx);
+                        } else {
+                            // Lost mouse capture: don't follow the unpressed pointer.
+                            view.dial_anchor = None;
+                            view.drag = None;
+                            cx.notify();
                         }
                     });
                 }
             });
-            let on_up = entity.clone();
             window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
-                if phase == DispatchPhase::Bubble && event.button == MouseButton::Left {
-                    on_up.update(cx, |view, cx| {
-                        if view.dial_anchor.take().is_some() {
-                            view.slider_released(cx);
-                        }
+                if phase == DispatchPhase::Capture
+                    && event.button == MouseButton::Left
+                    && let Some(anchor) = entity.read(cx).dial_anchor
+                {
+                    entity.update(cx, |view, cx| {
+                        view.slider_moved(
+                            Slider::Volume,
+                            dragged_volume(anchor, event.position.y),
+                            cx,
+                        );
+                        view.dial_anchor = None;
+                        view.drag = None;
                     });
                 }
             });
         },
     )
     .absolute()
+    .top_0()
+    .left_0()
     .size_full();
 
     div()
@@ -431,10 +438,20 @@ pub(super) fn volume_dial(
         .cursor_ns_resize()
         .child(foundry::dial(value, theme))
         .child(input)
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|view, event: &MouseDownEvent, _, _| {
+                let start = view.playback.volume;
+                view.dial_anchor = Some((event.position.y, start));
+                view.drag = Some((Slider::Volume, start));
+            }),
+        )
         .on_scroll(cx.listener(|view, event: &ScrollEvent, _, cx| {
-            let step = f32::from(event.delta.pixel_delta(px(20.)).y) / 400.0;
-            let value = (view.playback.volume + step).clamp(0.0, 1.0);
-            view.command(cx, |api| api.set_volume(value));
+            cx.stop_propagation();
+            let value = scrolled_volume(view.playback.volume, event.delta);
+            if view.dial_anchor.is_none() && value != view.playback.volume {
+                view.command(cx, |api| api.set_volume(value));
+            }
         }))
 }
 
@@ -576,4 +593,31 @@ pub(super) fn slider(
             )
         })
         .child(input)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{dragged_volume, scrolled_volume};
+    use gpui::{ScrollDelta, point, px};
+
+    #[test]
+    fn dial_drag_is_relative_to_press_and_bounded() {
+        let anchor = (px(392.), 0.70);
+        assert_eq!(dragged_volume(anchor, px(392.)), 0.70);
+        assert_eq!(dragged_volume(anchor, px(390.)), 0.71);
+        assert_eq!(dragged_volume(anchor, px(432.)), 0.50);
+        assert_eq!(dragged_volume(anchor, px(100.)), 1.0);
+        assert_eq!(dragged_volume(anchor, px(600.)), 0.0);
+    }
+
+    #[test]
+    fn wheel_caps_multi_line_steps_and_preserves_fine_input() {
+        let lines = |y| ScrollDelta::Lines(point(0., y));
+        assert_eq!(scrolled_volume(0.5, lines(3.)), 0.51);
+        assert_eq!(scrolled_volume(0.5, lines(-3.)), 0.49);
+        assert_eq!(scrolled_volume(1., lines(3.)), 1.);
+        assert_eq!(scrolled_volume(0., lines(-3.)), 0.);
+        let fine = ScrollDelta::Pixels(point(px(0.), px(5.)));
+        assert_eq!(scrolled_volume(0., fine), 0.0025);
+    }
 }

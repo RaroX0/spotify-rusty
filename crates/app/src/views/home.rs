@@ -470,7 +470,7 @@ fn controls(
         .when(roomy, |d| {
             d.child(div().text_color(theme.text_muted).child("Volume"))
         })
-        .child(volume_dial("home-volume", dial, volume, view, theme, cx))
+        .child(volume_dial("home-volume", dial, volume, theme, cx))
         .child(
             div()
                 .w(px(28.))
